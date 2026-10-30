@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
+import 'package:flutter_hbb/mobile/widgets/floating_rotate_button.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
@@ -77,6 +78,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Worker? _waylandKeyboardGateWorker;
   bool _waylandKeyboardGateInitialized = false;
+  Worker? _defaultOrientationWorker;
+  bool _defaultLandscapeApplied = false;
 
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
@@ -100,6 +103,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       isSharedPassword: widget.isSharedPassword,
       forceRelay: widget.forceRelay,
     );
+    if (isAndroid) {
+      _applyDefaultLandscapeForDesktopPeer();
+      _defaultOrientationWorker = ever(gFFI.ffiModel.pi.isSet,
+          (_) => _applyDefaultLandscapeForDesktopPeer());
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       gFFI.dialogManager
@@ -143,6 +151,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   Future<void> dispose() async {
     WidgetsBinding.instance.removeObserver(this);
+    _defaultOrientationWorker?.dispose();
+    // The preferred orientation is process wide, so a session that locked
+    // landscape would keep the app landscape after the page is popped. Restore
+    // it before the awaited teardown below.
+    unawaited(SessionOrientation.restoreAfterSession());
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -195,6 +208,20 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (!(isAndroid || isIOS)) return false;
     final pi = gFFI.ffiModel.pi;
     return pi.platform == kPeerPlatformLinux && pi.isWayland;
+  }
+
+  // A PC screen is much wider than a phone, so desktop sessions start in
+  // landscape; the floating rotate button still switches back to portrait.
+  void _applyDefaultLandscapeForDesktopPeer() {
+    if (_defaultLandscapeApplied || !gFFI.ffiModel.pi.isSet.value) return;
+    final platform = gFFI.ffiModel.pi.platform;
+    if (platform != kPeerPlatformWindows &&
+        platform != kPeerPlatformLinux &&
+        platform != kPeerPlatformMacOS) {
+      return;
+    }
+    _defaultLandscapeApplied = true;
+    unawaited(SessionOrientation.lockLandscape());
   }
 
   void _initWaylandKeyboardGateIfNeeded() {
@@ -517,12 +544,19 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               }
                               return Container(
                                 color: MyTheme.canvasColor,
-                                child: inputModel.isPhysicalMouse.value
-                                    ? getBodyForMobile()
-                                    : RawTouchGestureDetectorRegion(
-                                        child: getBodyForMobile(),
-                                        ffi: gFFI,
-                                      ),
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: inputModel.isPhysicalMouse.value
+                                          ? getBodyForMobile()
+                                          : RawTouchGestureDetectorRegion(
+                                              child: getBodyForMobile(),
+                                              ffi: gFFI,
+                                            ),
+                                    ),
+                                    const FloatingRotateButton(),
+                                  ],
+                                ),
                               );
                             }),
                           ),

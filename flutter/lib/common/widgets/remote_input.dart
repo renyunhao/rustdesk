@@ -102,6 +102,9 @@ class _RawTouchGestureDetectorRegionState
   // `onDoubleTap()` does not provide the position of the tap event.
   Offset _lastPosOfDoubleTapDown = Offset.zero;
   bool _touchModePanStarted = false;
+  // Set when a one-finger drag is panning the canvas instead of touching the
+  // remote screen. See [canvasOverflow].
+  bool _canvasPanStarted = false;
   Offset _doubleFinerTapPosition = Offset.zero;
 
   // For mouse mode, we need to block the events when the cursor is in a blocked area.
@@ -116,6 +119,26 @@ class _RawTouchGestureDetectorRegionState
   bool get handleTouch => (isDesktop || isWebDesktop) || ffiModel.touchMode;
   SessionID get sessionId => ffi.sessionId;
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
+
+  // The painted image is larger than the viewport, which means the canvas is
+  // zoomed in (original scale or custom zoom on a phone screen).
+  //
+  // While it is zoomed in, a one-finger drag pans the canvas instead of
+  // touching the remote screen. Moving the view is a high frequency action on
+  // a phone, so binding it to two fingers (which also zooms) is both awkward
+  // and error prone. Taps, double taps and long press are untouched, only the
+  // drag is taken over.
+  //
+  // Computed on the fly on purpose: `canvasModel.imageOverflow` is only
+  // refreshed in `updateViewStyle()`, so it stays stale after a pinch zoom.
+  bool get canvasOverflow {
+    if (!isMobile) return false;
+    final c = ffi.canvasModel;
+    if (c.locked) return false;
+    final w = c.getDisplayWidth() * c.scale;
+    final h = c.getDisplayHeight() * c.scale;
+    return w > c.size.width + 0.5 || h > c.size.height + 0.5;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -359,6 +382,12 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
+    if (canvasOverflow) {
+      // Pan the canvas with one finger. No mouse down is sent, otherwise the
+      // remote side would start a left button drag.
+      _canvasPanStarted = true;
+      return;
+    }
     if (handleTouch) {
       if (lastTapDownDetails != null) {
         await ffi.cursorModel.move(lastTapDownDetails.localPosition.dx,
@@ -411,6 +440,11 @@ class _RawTouchGestureDetectorRegionState
     if (ffi.cursorModel.shouldBlock(d.localPosition.dx, d.localPosition.dy)) {
       return;
     }
+    if (_canvasPanStarted) {
+      ffi.canvasModel.panX(d.delta.dx);
+      ffi.canvasModel.panY(d.delta.dy);
+      return;
+    }
     if (handleTouch && !_touchModePanStarted) {
       return;
     }
@@ -424,6 +458,10 @@ class _RawTouchGestureDetectorRegionState
 
   onOneFingerPanEnd(DragEndDetails d) async {
     _touchModePanStarted = false;
+    if (_canvasPanStarted) {
+      _canvasPanStarted = false;
+      return;
+    }
     if (isNotTouchBasedDevice()) {
       return;
     }
@@ -444,6 +482,7 @@ class _RawTouchGestureDetectorRegionState
   // double-click problem on iPad with magic mouse.
   onOneFingerPanCancel() {
     _touchModePanStarted = false;
+    _canvasPanStarted = false;
   }
 
   // scale + pan event
