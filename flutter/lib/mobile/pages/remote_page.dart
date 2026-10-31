@@ -9,6 +9,7 @@ import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_rotate_button.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
+import 'package:flutter_hbb/mobile/widgets/keyboard_panel.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
 import 'package:flutter_svg/svg.dart';
@@ -75,6 +76,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _mobileFocusNode = FocusNode();
   final FocusNode _physicalFocusNode = FocusNode();
   var _showEdit = false; // use soft keyboard
+  // Landscape keyboard panel (input method / shortcuts / computer keyboard).
+  // Portrait keeps the top key bar.
+  MobileKeyboardTab? _landscapeKeyboardTab;
+  bool get _keyboardPanelOpen => _landscapeKeyboardTab != null;
 
   Worker? _waylandKeyboardGateWorker;
   bool _waylandKeyboardGateInitialized = false;
@@ -293,8 +298,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _iosKeyboardWorkaroundTimer = null;
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-            overlays: SystemUiOverlay.values);
+        // Keep the session immersive. Showing the system bars while the
+        // keyboard is up made the status bar appear only on the input-method
+        // tab, and on some devices the inset change flipped the IME visibility
+        // back and forth, which flashed the whole screen.
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
         _mobileFocusNode.requestFocus();
       });
     }
@@ -442,6 +450,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void _openKeyboardUnlocked() {
     inputModel.keyboardInputAllowed = true;
     gFFI.invokeMethod("enable_soft_keyboard", true);
+    if (mounted &&
+        MediaQuery.of(context).orientation == Orientation.landscape) {
+      setState(() => _landscapeKeyboardTab = MobileKeyboardTab.ime);
+    }
     // Drop the old input connection before the field is rebuilt, so the IME
     // never stays attached to the widget that is about to be removed.
     _mobileFocusNode.unfocus();
@@ -456,8 +468,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       setState(() => _showEdit = true);
       _timer?.cancel();
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
-            overlays: SystemUiOverlay.values);
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
         // Removing the old field fires `onSoftKeyboardChanged(false)`, which
         // sets FLAG_ALT_FOCUSABLE_IM again. Clear it right before asking for
         // focus, otherwise the IME can come up without an input connection and
@@ -466,6 +477,39 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         _mobileFocusNode.requestFocus();
       });
     });
+  }
+
+  /// Landscape only: switches the keyboard panel tab. The soft keyboard is
+  /// only kept open on the input-method tab, the other tabs replace it.
+  void _openKeyboardPanel(MobileKeyboardTab tab) {
+    if (tab == MobileKeyboardTab.ime) {
+      setState(() => _landscapeKeyboardTab = tab);
+      _openKeyboardUnlocked();
+      return;
+    }
+    setState(() {
+      _landscapeKeyboardTab = tab;
+      _showEdit = false;
+    });
+    // A pending open sequence would bring the IME back on this tab.
+    _timer?.cancel();
+    gFFI.invokeMethod("enable_soft_keyboard", false);
+    _mobileFocusNode.unfocus();
+    _physicalFocusNode.requestFocus();
+  }
+
+  void _closeKeyboardPanel() {
+    setState(() {
+      _landscapeKeyboardTab = null;
+      _showEdit = false;
+    });
+    _timer?.cancel();
+    // Do not leave Ctrl/Alt/Shift/Win stuck on the remote after the panel that
+    // shows them is gone.
+    inputModel.resetModifiers();
+    gFFI.invokeMethod("enable_soft_keyboard", false);
+    _mobileFocusNode.unfocus();
+    _physicalFocusNode.requestFocus();
   }
 
   Widget _bottomWidget() => _showGestureHelp
@@ -478,7 +522,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    // The panel only exists in landscape; right after a rotation the stored
+    // tab may still be set, so gate it on the current orientation as well.
+    final panelOpen = _keyboardPanelOpen &&
+        MediaQuery.of(context).orientation == Orientation.landscape;
+    final showActionButton =
+        (!_showBar || keyboardIsVisible || _showGestureHelp) && !panelOpen;
 
     return WillPopScope(
       onWillPop: () async {
@@ -507,6 +556,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   ),
                   backgroundColor: MyTheme.accent,
                   onPressed: () {
+                    if (panelOpen) {
+                      _closeKeyboardPanel();
+                      return;
+                    }
                     setState(() {
                       if (keyboardIsVisible) {
                         _showEdit = false;
@@ -520,22 +573,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       }
                     });
                   }),
-          bottomNavigationBar: Obx(() => Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  gFFI.ffiModel.pi.isSet.isTrue &&
-                          gFFI.ffiModel.waitForFirstImage.isTrue
-                      ? emptyOverlay(MyTheme.canvasColor)
-                      : () {
-                          gFFI.ffiModel.tryShowAndroidActionsOverlay();
-                          return Offstage();
-                        }(),
-                  _bottomWidget(),
-                  gFFI.ffiModel.pi.isSet.isFalse
-                      ? emptyOverlay(MyTheme.canvasColor)
-                      : Offstage(),
-                ],
-              )),
+          bottomNavigationBar: panelOpen
+              ? const SizedBox.shrink()
+              : Obx(() => Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      gFFI.ffiModel.pi.isSet.isTrue &&
+                              gFFI.ffiModel.waitForFirstImage.isTrue
+                          ? emptyOverlay(MyTheme.canvasColor)
+                          : () {
+                              gFFI.ffiModel.tryShowAndroidActionsOverlay();
+                              return Offstage();
+                            }(),
+                      _bottomWidget(),
+                      gFFI.ffiModel.pi.isSet.isFalse
+                          ? emptyOverlay(MyTheme.canvasColor)
+                          : Offstage(),
+                    ],
+                  )),
           body: Obx(
             () => getRawPointerAndKeyBody(Overlay(
               initialEntries: [
@@ -549,6 +604,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 OrientationBuilder(builder: (ctx, orientation) {
                               if (_currentOrientation != orientation) {
                                 Timer(const Duration(milliseconds: 200), () {
+                                  if (!mounted) return;
+                                  if (orientation == Orientation.landscape) {
+                                    // Keep the panel (and its tab bar) when the
+                                    // soft keyboard was already open in portrait.
+                                    if (_showEdit) {
+                                      setState(() => _landscapeKeyboardTab =
+                                          MobileKeyboardTab.ime);
+                                    }
+                                  } else {
+                                    // Close both the panel and the soft keyboard
+                                    // when going back to portrait; keeping them
+                                    // alive across the rotation left the IME and
+                                    // the system bars fighting each other.
+                                    if (_landscapeKeyboardTab != null ||
+                                        _showEdit) {
+                                      _closeKeyboardPanel();
+                                    }
+                                  }
                                   gFFI.dialogManager
                                       .resetMobileActionsOverlay(ffi: gFFI);
                                   _currentOrientation = orientation;
@@ -568,6 +641,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                             ),
                                     ),
                                     const FloatingRotateButton(),
+                                    if (orientation == Orientation.landscape &&
+                                        _landscapeKeyboardTab != null)
+                                      Positioned.fill(
+                                        child: Align(
+                                          alignment: Alignment.bottomCenter,
+                                          child: MobileKeyboardPanel(
+                                            tab: _landscapeKeyboardTab!,
+                                            onTabChanged: _openKeyboardPanel,
+                                            onClose: _closeKeyboardPanel,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               );
@@ -702,6 +787,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !gFFI.inputModel.relativeMouseMode.value;
 
   Widget getBodyForMobile() {
+    // Landscape shows the bottom keyboard panel instead of the top key bar.
+    final isPortrait =
+        MediaQuery.of(context).orientation == Orientation.portrait;
     return Container(
         color: MyTheme.canvasColor,
         child: Stack(children: () {
@@ -712,14 +800,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               right: 10,
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
-            KeyHelpTools(
-                // Only show the key bar for our own soft keyboard. In landscape
-                // `keyboardVisibilityController` can keep reporting "visible"
-                // after the keyboard is dismissed, which left the bar on screen
-                // covering the remote image (and blocking taps on it).
-                keyboardIsVisible:
-                    keyboardVisibilityController.isVisible && _showEdit,
-                showGestureHelp: _showGestureHelp),
+            if (isPortrait)
+              KeyHelpTools(
+                  // Only show the key bar for our own soft keyboard. In
+                  // landscape `keyboardVisibilityController` can keep reporting
+                  // "visible" after the keyboard is dismissed, which left the
+                  // bar on screen covering the remote image (and blocking taps
+                  // on it). Landscape uses the bottom keyboard panel instead.
+                  keyboardIsVisible:
+                      keyboardVisibilityController.isVisible && _showEdit,
+                  showGestureHelp: _showGestureHelp),
             SizedBox(
               width: 0,
               height: 0,
