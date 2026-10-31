@@ -442,6 +442,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void _openKeyboardUnlocked() {
     inputModel.keyboardInputAllowed = true;
     gFFI.invokeMethod("enable_soft_keyboard", true);
+    // Drop the old input connection before the field is rebuilt, so the IME
+    // never stays attached to the widget that is about to be removed.
+    _mobileFocusNode.unfocus();
     // destroy first, so that our _value trick can work
     _value = initText;
     _textController.text = _value;
@@ -455,6 +458,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _timer = Timer(kMobileDelaySoftKeyboardFocus, () {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual,
             overlays: SystemUiOverlay.values);
+        // Removing the old field fires `onSoftKeyboardChanged(false)`, which
+        // sets FLAG_ALT_FOCUSABLE_IM again. Clear it right before asking for
+        // focus, otherwise the IME can come up without an input connection and
+        // swallow every keystroke.
+        gFFI.invokeMethod("enable_soft_keyboard", true);
         _mobileFocusNode.requestFocus();
       });
     });
@@ -478,9 +486,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         return false;
       },
       child: Scaffold(
+          // Let the soft keyboard float over the session instead of shrinking
+          // the body. In landscape the IME can take most of the height, and the
+          // resize moved the remote image and the click mapping while typing.
+          resizeToAvoidBottomInset: false,
           // workaround for https://github.com/rustdesk/rustdesk/issues/3131
           floatingActionButtonLocation: keyboardIsVisible
-              ? FABLocation(FloatingActionButtonLocation.endFloat, 0, -35)
+              ? FABLocation(FloatingActionButtonLocation.endFloat, 0,
+                  -MediaQuery.of(context).viewInsets.bottom)
               : null,
           floatingActionButton: !showActionButton
               ? null
@@ -689,7 +702,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !gFFI.inputModel.relativeMouseMode.value;
 
   Widget getBodyForMobile() {
-    final keyboardIsVisible = keyboardVisibilityController.isVisible;
     return Container(
         color: MyTheme.canvasColor,
         child: Stack(children: () {
@@ -701,7 +713,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
             KeyHelpTools(
-                keyboardIsVisible: keyboardIsVisible,
+                // Only show the key bar for our own soft keyboard. In landscape
+                // `keyboardVisibilityController` can keep reporting "visible"
+                // after the keyboard is dismissed, which left the bar on screen
+                // covering the remote image (and blocking taps on it).
+                keyboardIsVisible:
+                    keyboardVisibilityController.isVisible && _showEdit,
                 showGestureHelp: _showGestureHelp),
             SizedBox(
               width: 0,

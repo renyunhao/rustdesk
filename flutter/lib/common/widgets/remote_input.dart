@@ -480,8 +480,17 @@ class _RawTouchGestureDetectorRegionState
   // or rejected by the gesture arena. Without this, the flag can remain
   // stuck in the "started" state and cause issues such as the Magic Mouse
   // double-click problem on iPad with magic mouse.
-  onOneFingerPanCancel() {
-    _touchModePanStarted = false;
+  onOneFingerPanCancel() async {
+    if (_touchModePanStarted) {
+      _touchModePanStarted = false;
+      // The down was already sent before the gesture was cancelled (e.g. the
+      // soft keyboard resized the view and Android cancelled the pointer
+      // stream). Release it, otherwise the remote side keeps the left button
+      // held and every following tap behaves like a drag.
+      if (handleTouch && !inputModel.relativeMouseMode.value) {
+        await inputModel.sendMouse('up', MouseButtons.left);
+      }
+    }
     _canvasPanStarted = false;
   }
 

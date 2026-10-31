@@ -2338,12 +2338,11 @@ class CanvasModel with ChangeNotifier {
     if (isMobile) {
       // Account for horizontal safe area insets on both orientations.
       w = w - mediaData.padding.left - mediaData.padding.right;
-      // Vertically, subtract the bottom keyboard inset (viewInsets.bottom) and any
-      // bottom overlay (e.g. key-help tools) so the canvas is not covered.
-      h = h -
-          mediaData.viewInsets.bottom -
-          (parent.target?.cursorModel.keyHelpToolsRectToAdjustCanvas?.bottom ??
-              0);
+      // The soft keyboard and the key-help tools are overlays above the
+      // session, so they are not subtracted here. Resizing the canvas as soon
+      // as the keyboard appears changes the scale and the click mapping while
+      // the user is already touching the screen (and in landscape the IME can
+      // take most of the height, collapsing the canvas).
       // Orientation-specific handling:
       //  - Portrait: additionally subtract top padding (e.g. status bar / notch)
       //  - Landscape: does not subtract mediaData.padding.top/bottom (home indicator auto-hides)
@@ -2368,9 +2367,9 @@ class CanvasModel with ChangeNotifier {
 
   // mobile only
   double getAdjustY() {
-    final bottom =
-        parent.target?.cursorModel.keyHelpToolsRectToAdjustCanvas?.bottom ?? 0;
-    return max(bottom - MediaQueryData.fromView(ui.window).padding.top, 0);
+    // The soft keyboard and the key-help tools overlay the canvas without
+    // moving it, so the mouse mapping must not be shifted for them either.
+    return 0;
   }
 
   updateSize() => _size = getSize();
@@ -3156,15 +3155,10 @@ class CursorModel with ChangeNotifier {
       // `lastIsBlocked` will be set when the cursor is moving or touch somewhere else.
       _lastIsBlocked = true;
     }
-    if (isMobile && _lastKeyboardIsVisible != keyboardIsVisible) {
-      if (keyboardIsVisible) {
-        parent.target?.canvasModel.saveMobileOffsetBeforeSoftKeyboard();
-        parent.target?.canvasModel.mobileFocusCanvasCursor();
-        parent.target?.canvasModel.isMobileCanvasChanged = false;
-      } else {
-        parent.target?.canvasModel.restoreMobileOffsetAfterSoftKeyboard();
-      }
-    }
+    // The keyboard and the key-help tools are overlays now: opening or closing
+    // them must not save/restore the canvas offset or re-centre it on the
+    // remote cursor, otherwise the image (and the click mapping) jumps while
+    // the user is typing.
     _lastKeyboardIsVisible = keyboardIsVisible;
   }
 
