@@ -47,7 +47,6 @@ export PUB_HOSTED_URL=https://pub.flutter-io.cn
 cd "$(dirname "$0")"
 ROOT="$PWD"
 JNI="$ROOT/flutter/android/app/src/main/jniLibs/arm64-v8a"
-
 echo "== version $VERSION =="
 
 # 1. Native libraries: refresh them from the official APK when they are missing
@@ -79,6 +78,11 @@ for name in ('lib/arm64-v8a/librustdesk.so', 'lib/arm64-v8a/libc++_shared.so'):
     print(f"   extracted {os.path.basename(out)} ({os.path.getsize(out)} bytes)")
 PY
 
+cd "$ROOT/flutter"
+# pub get first: build_runner below needs .dart_tool/package_config.json.
+flutter pub get
+cd "$ROOT"
+
 # 2. Bridge: regenerate from this tree's Rust API. Needs cargo (metadata only),
 #    not a cross toolchain.
 if [ "$SKIP_BRIDGE" != "1" ]; then
@@ -88,6 +92,11 @@ if [ "$SKIP_BRIDGE" != "1" ]; then
     # frb 1.80.1 mis-maps bool/i64/usize on this host (see the tool's docstring),
     # so re-derive the Dart FFI signatures from src/bridge_generated.io.rs.
     python tools/fix_generated_bridge.py
+    # The codegen ran build_runner on the *unfixed* bridge, which leaves a stale
+    # generated_bridge.freezed.dart (e.g. EventToUI.texture's bool field typed as
+    # NativeFunction<Int Function(Pointer<Int>)>) and the Kotlin/Dart compile then
+    # dies on it. Regenerate from the fixed declarations.
+    (cd flutter && dart run build_runner build --delete-conflicting-outputs)
 fi
 
 # 3. Fail early on an FFI/native mismatch instead of shipping a crashing APK.
@@ -108,7 +117,6 @@ if unknown:
 PY
 
 cd flutter
-flutter pub get
 flutter build apk --release --target-platform android-arm64
 OUT="$ROOT/build/RestDesk-${VERSION}-arm64-custom-release.apk"
 mkdir -p "$ROOT/build"
