@@ -128,4 +128,4 @@ tools/跟进上游版本.sh --rehearse         # 不动 git，只重跑当前分
   只把上游新增层嵌进本地结构；若测试中发现输入时画面跳动，优先看这一处。
 - `libs/hbb_common` 子模块已随上游切到 `4aa4ed2`；本机不重编 Rust，只影响 `cargo metadata` 解析。
 - 未提交到 `flutter/` 的生成物（`generated_bridge.dart`、`.freezed.dart`、`jniLibs/*.so`）仍按上游 `.gitignore` 忽略，
-  换机器时按脚本前三步重建即可。
+  换机器时跑一次 `tools/跟进上游版本.sh --rehearse` 就能重建整套（拉 so → 重生成 bridge → 出包 → 自检）。
