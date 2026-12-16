@@ -1,49 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/widgets/fork_i18n.dart';
 import 'package:flutter_hbb/models/input_model.dart';
-import 'package:flutter_hbb/models/model.dart';
-import 'package:flutter_hbb/models/platform_model.dart';
-
-/// Panel labels, kept on the Dart side on purpose.
-///
-/// `translate()` reads the table compiled into `librustdesk.so` (`src/lang/*.rs`).
-/// This client reuses the stock official library, so keys added only in the fork
-/// are simply missing there and the tabs would fall back to English. Keeping the
-/// few strings here means the fork adds nothing to `src/lang/`, which also makes
-/// every upstream rebase conflict-free in that directory.
-const Map<String, Map<String, String>> _panelLabels = {
-  'zh-cn': {
-    'Input method': '输入法',
-    'Shortcuts': '快捷键',
-    'Computer keyboard': '电脑键盘',
-  },
-  'zh-tw': {
-    'Input method': '輸入法',
-    'Shortcuts': '快速鍵',
-    'Computer keyboard': '電腦鍵盤',
-  },
-};
-
-/// Same precedence as Rust's `translate_locale()`: the in-app language wins,
-/// then the system locale.
-String _panelLang() {
-  var lang = bind.mainGetLocalOption(key: kCommConfKeyLang);
-  if (lang.isEmpty) {
-    lang = localeName;
-  }
-  lang = lang.toLowerCase();
-  if (lang.startsWith('zh')) {
-    if (lang.contains('tw') || lang.contains('hk') || lang.contains('mo')) {
-      return 'zh-tw';
-    }
-    if (lang.contains('hant')) return 'zh-tw';
-    return 'zh-cn';
-  }
-  return 'en';
-}
-
-String panelLabel(String key) => _panelLabels[_panelLang()]?[key] ?? key;
 
 enum MobileKeyboardTab { ime, shortcuts, computerKeyboard }
 
@@ -114,7 +73,7 @@ class _MobileKeyboardPanelState extends State<MobileKeyboardPanel> {
               ),
             ),
             child: Text(
-              panelLabel(label),
+              forkLabel(label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
