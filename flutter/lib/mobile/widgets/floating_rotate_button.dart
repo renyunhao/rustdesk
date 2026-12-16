@@ -32,7 +32,7 @@ enum OrientationMode {
       };
 
   String get labelKey => switch (this) {
-        OrientationMode.auto => 'Follow sensor',
+        OrientationMode.auto => 'Auto-rotate',
         OrientationMode.landscape => 'Lock landscape',
         OrientationMode.portrait => 'Lock portrait',
       };
@@ -94,7 +94,7 @@ class SessionOrientation {
 /// A draggable floating pill showing the *current* orientation policy and
 /// cycling through the three of them on tap.
 ///
-/// - Tap: 跟随传感器 → 锁横屏 → 锁竖屏 → 跟随传感器 …
+/// - Tap: 自动旋转 → 横屏 → 竖屏 → 自动旋转 …
 /// - Long press: jump straight back to following the sensor.
 /// - Drag: move it out of the way. The position is kept across rebuilds and
 ///   rotations, and is clamped into the new screen bounds after a rotation.
@@ -160,13 +160,7 @@ class _FloatingRotateButtonState extends State<FloatingRotateButton> {
   /// Text feedback, because the canvas keeps rendering while the pill is
   /// tucked under a thumb and a small glyph change is easy to miss.
   void _announce(OrientationMode m) {
-    if (m == OrientationMode.auto) {
-      showToast(
-          '${forkLabel('Screen orientation')}: ${forkLabel('Follow sensor')}'
-          '（${forkLabel('Follow sensor hint')}）');
-    } else {
-      showToast('${forkLabel('Screen orientation')}: ${forkLabel(m.labelKey)}');
-    }
+    showToast('${forkLabel('Screen orientation')}: ${forkLabel(m.labelKey)}');
   }
 
   Offset _clamp(Offset o, Size size) {

@@ -18,21 +18,19 @@ const Map<String, Map<String, String>> _forkLabels = {
     'Shortcuts': '快捷键',
     'Computer keyboard': '电脑键盘',
     // floating orientation button
-    'Follow sensor': '自动',
+    'Auto-rotate': '自动旋转',
     'Lock landscape': '横屏',
     'Lock portrait': '竖屏',
     'Screen orientation': '屏幕方向',
-    'Follow sensor hint': '跟随传感器',
   },
   'zh-tw': {
     'Input method': '輸入法',
     'Shortcuts': '快速鍵',
     'Computer keyboard': '電腦鍵盤',
-    'Follow sensor': '自動',
+    'Auto-rotate': '自動旋轉',
     'Lock landscape': '橫屏',
     'Lock portrait': '豎屏',
     'Screen orientation': '螢幕方向',
-    'Follow sensor hint': '跟隨感應器',
   },
 };
 
