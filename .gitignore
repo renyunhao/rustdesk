@@ -62,3 +62,7 @@ flutter/web/
 .worktrees/
 flutter/*.sh
 /flutter/android/app/*.jks
+
+# flutter tool local state
+.flutter
+.flutter_tool_state
