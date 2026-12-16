@@ -78,7 +78,7 @@
 | ABI | arm64-v8a |
 | 签名 | SHA-256 `83d59fce…c5ed`，与旧包、与 `rustdesk-custom.jks` 完全一致 |
 | `librustdesk.so` | CRC `0x5f3e1e06` 与官方 1.5.5 APK 逐字节一致 |
-| FFI 一致性 | bridge 引用 320 个 native 符号，仅 2 个 Android 用不到的缺席；317 个 `flutter_ffi` 函数全覆盖 |
+| FFI 一致性 | 脚本校验 320 个 `wire_/ffi_/rustdesk_` 符号，仅 `rustdesk_core_main_args`、`rustdesk_is_disable_installation` 缺席（Android 走不到）；另 3 个 Mac/Windows 专用查找不在检查范围，且懒解析不影响启动；317 个 `flutter_ffi` 函数全覆盖 |
 | 上游新代码 | Dart 快照内含 `mobile_keyboard_shortcuts`、`Pass-through to remote` 等 1.5.5 符号 |
 | 本地文案 | Dart 快照内含 `输入法`/`快捷键`/`电脑键盘`（旧包不含，印证第三节的结论） |
 | 包体 | 29.36 MB（1.5.0 定制版 28.79 MB） |
