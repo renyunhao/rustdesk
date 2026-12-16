@@ -156,3 +156,16 @@ tools/跟进上游版本.sh --rehearse         # 不动 git，只重跑当前分
 - `libs/hbb_common` 子模块已随上游切到 `4aa4ed2`；本机不重编 Rust，只影响 `cargo metadata` 解析。
 - 未提交到 `flutter/` 的生成物（`generated_bridge.dart`、`.freezed.dart`、`jniLibs/*.so`）仍按上游 `.gitignore` 忽略，
   换机器时跑一次 `tools/跟进上游版本.sh --rehearse` 就能重建整套（拉 so → 重生成 bridge → 出包 → 自检）。
+
+内容由AI生成
+
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: 86d608e4-93bb-45c3-baff-b10c84e69540:e5988794-355b-4184-8244-91f5b90cf5da
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: 86d608e4-93bb-45c3-baff-b10c84e69540:e5988794-355b-4184-8244-91f5b90cf5da
+  ReservedCode2: ""
+---
