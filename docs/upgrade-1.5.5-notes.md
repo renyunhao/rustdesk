@@ -123,31 +123,42 @@
 9. **剪贴板**：>1MB 文本/文件复制粘贴不再崩（#16767）
 10. **画质**：滚动窗口后的清晰度（#16128）
 
-## 八、跟进上游：一条命令
+## 八、两个入口，别弄反
+
+**日常改代码（改文案、改面板、修 bug）→ 只出包，不同步上游：**
 
 ```
-tools/跟进上游版本.sh 1.5.6              # 全自动：拉 tag → 建分支 → 重放定制 → 出包 → 自检
-tools/跟进上游版本.sh --dry-run 1.5.6    # 只看计划（会顺手确认上游有没有这个 tag）
-tools/跟进上游版本.sh --rehearse         # 不动 git，只重跑当前分支的构建 + 自检
+tools/重新出包.sh              # 当前代码树 → APK → 自检，全程不碰 git
+tools/重新出包.sh --skip-bridge # 没改 src/flutter_ffi.rs 时跳过 bridge 重生成，快很多
+tools/检查APK.py build/xxx.apk  # 只自检一个已存在的 APK
 ```
 
-常用选项：`--from <分支>`（默认取版本号低于目标、且最高的 `ryh*` 分支）、
+**只有确实要跟上游新版本时 → 才用跟进脚本（建议由人主动发起）：**
+
+```
+tools/跟进上游版本.sh 1.5.6              # 拉 tag → 建分支 → 重放定制 → 委托重新出包.sh
+ tools/跟进上游版本.sh --dry-run 1.5.6    # 只看计划，会顺手确认上游有没有这个 tag
+```
+
+跟进脚本常用选项：`--from <分支>`（默认取版本号低于目标、且最高的 `ryh*` 分支）、
 `--no-build`（只到代码层）、`--skip <sha>`、`--resume`（手解冲突后续跑）、`--push`、`--no-proxy`。
-默认代理 `127.0.0.1:7897`，只在直连失败时启用；可用 `--proxy host:port` 覆盖。
+默认代理 `127.0.0.1:7897`，只在直连失败时启用。
 
 能自动消解的冲突：`flutter/pubspec.lock`（取上游，背后再 `flutter pub get` 重解析并提交）、
 `.gitignore`（两侧规则按并集合）、只动 `src/lang/` 的提交（取上游，因为官方 so 里本来就不生效）。
-其余（主要是 `remote_page.dart` 等 Dart 逻辑）会停下来列清 UU 文件，等你手工合完 `--resume`。
+其余（主要是 `remote_page.dart` 等 Dart 逻辑）会停下来列清 UU 文件，等手工合完 `--resume`。
 
-产物自检覆盖：包名/版本/ABI、签名是否与旧包一致（决定能不能覆盖安装）、
-`librustdesk.so` 与官方同版本 APK 的 CRC 比对、`generated_bridge.dart` 引用的 native 符号是否都在 so 里、
-以及三个定制文案确实进了 `libapp.so`。任一项不合格则退出码非 0，不会静默交坏包。
+自检（`tools/检查APK.py`，两个脚本共用）覆盖：包名/版本/ABI、versionName 与代码树是否一致、
+签名是否与旧定制包同证书（决定能不能覆盖安装）、`librustdesk.so` 与官方同版本 APK 的 CRC 比对、
+`generated_bridge.dart` 引用的 native 符号是否都在 so 里、定制文案是否真的进了 `libapp.so`。
+任一项不合格则退出码非 0。
 
-> 本轮已用 `--rehearse` 实跑验证：重建产物与已交付版本**逐字节一致**（sha256 前缀 `0045d919…`，29,356,136 字节），自检全部通过。
-> 另拿 1.5.4 当靶子跑过 `--dry-run` / `--no-build` / `--skip` / 冲突中止 / `--resume`，
+> 实测记录：`tools/重新出包.sh` 完整链路（so → codegen → build_runner → gradle → 自检）已实跑通过，
+> 产物 29,357,215 字节、自检全绿；`tools/检查APK.py` 拿旧 1.5.0 包做反向测试能正确报错
+> （versionName 不匹配 + 定制文案全缺）。
+> 跟进脚本拿 1.5.4 当靶子跑过 `--dry-run` / `--no-build` / `--skip` / 冲突中止 / `--resume`，
 > 其中 `.gitignore` 并集与 `src/lang` 取上游两条自动消解路径已实跑触发；
-> `pubspec.lock` 单独冲突（只改锁文件的提交）在本仓库定制史上没出现过，该分支仅经代码路径确认，
-> 真正生效的是后面“对齐 pubspec.lock + pub get 重解析 + 自动提交”那一步（1.5.4 靶子已跑通）。
+> `pubspec.lock` 单独冲突（只改锁文件的提交）在本仓库定制史上没出现过，该分支仅经代码路径确认。
 
 ## 九、已知取舍
 
@@ -155,7 +166,7 @@ tools/跟进上游版本.sh --rehearse         # 不动 git，只重跑当前分
   只把上游新增层嵌进本地结构；若测试中发现输入时画面跳动，优先看这一处。
 - `libs/hbb_common` 子模块已随上游切到 `4aa4ed2`；本机不重编 Rust，只影响 `cargo metadata` 解析。
 - 未提交到 `flutter/` 的生成物（`generated_bridge.dart`、`.freezed.dart`、`jniLibs/*.so`）仍按上游 `.gitignore` 忽略，
-  换机器时跑一次 `tools/跟进上游版本.sh --rehearse` 就能重建整套（拉 so → 重生成 bridge → 出包 → 自检）。
+  换机器时跑一次 `tools/重新出包.sh` 就能重建整套（拉 so → 重生成 bridge → 出包 → 自检）。
 
 内容由AI生成
 
