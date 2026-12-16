@@ -432,7 +432,7 @@ cherry_pick_all() {
             git -c core.editor=true cherry-pick --continue >/dev/null 2>&1 \
                 || die "src/lang 自动取上游后 cherry-pick 仍未完成，请 git status 查看"
             warn "重放 $short $subj：src/lang 的定制冲突已取上游版本（官方 so 里本来就不生效）"
-            warn "   这个提交里没冲突的语言键可仍会带进来，稍后用 git checkout $TARGET -- src/lang 清掉"
+            warn "   该提交里没冲突的语言键仍会被带进来，稍后可 git checkout $TARGET -- src/lang 清掉"
             continue
         fi
         warn "重放 $short $subj 冲突"
